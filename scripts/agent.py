@@ -7,6 +7,7 @@ from agno.knowledge.embedder.ollama import OllamaEmbedder
 from agno.models.groq import Groq
 from agno.vectordb.pgvector import PgVector
 from dotenv import load_dotenv
+from agno.db.postgres import PostgresDb
 load_dotenv()
 # --------------------------------------------------
 # 1. DATABASE CONNECTION
@@ -17,7 +18,13 @@ DB_URL = (
     "@localhost:5432/advocateassist"
 )
 
-
+# Store agent conversations in PostgreSQL
+db = PostgresDb(
+    db_url=DB_URL,
+    db_schema="public",
+    session_table="advocate_sessions",
+    runs_table="advocate_runs",
+)
 # --------------------------------------------------
 # 2. CONNECT TO EXISTING KNOWLEDGE BASE
 # --------------------------------------------------
@@ -55,6 +62,9 @@ agent = Agent(
 
     # Allow the agent to search the knowledge base
     search_knowledge=True,
+    db=db,
+    add_history_to_context=True,
+    num_history_runs=3,
 
     # Instructions that control the agent's behaviour
     instructions=[
@@ -96,7 +106,8 @@ agent = Agent(
 # --------------------------------------------------
 # 4. CHAT WITH THE ADVOCATE ASSISTANT
 # --------------------------------------------------
-
+USER_ID = "test_user_001"
+SESSION_ID = "test_session_001"
 def main():
 
     # Check whether Groq API key is available
@@ -132,9 +143,11 @@ def main():
 
         # Generate answer using the knowledge base
         agent.print_response(
-            user_question,
-            stream=True,
-        )
+        user_question,
+        stream=True,
+        user_id=USER_ID,
+        session_id=SESSION_ID,
+)
 
         print("\n")
 
