@@ -8,6 +8,7 @@ from agno.models.groq import Groq
 from agno.vectordb.pgvector import PgVector
 from dotenv import load_dotenv
 from agno.db.postgres import PostgresDb
+# from uuid import UUID
 load_dotenv()
 # --------------------------------------------------
 # 1. DATABASE CONNECTION
@@ -106,8 +107,13 @@ agent = Agent(
 # --------------------------------------------------
 # 4. CHAT WITH THE ADVOCATE ASSISTANT
 # --------------------------------------------------
-USER_ID = "test_user_001"
-SESSION_ID = "test_session_001"
+# Local testing only
+# TEST_USER_ID = "1"
+# TEST_SESSION_ID = "8635d689-7933-41d5-9f45-5960d7939532"
+
+TEST_USER_ID = "2"
+TEST_SESSION_ID = "91a94743-4b76-4c29-a91c-f1b976be4cea"
+
 def main():
 
     # Check whether Groq API key is available
@@ -145,8 +151,8 @@ def main():
         agent.print_response(
         user_question,
         stream=True,
-        user_id=USER_ID,
-        session_id=SESSION_ID,
+        user_id=TEST_USER_ID,
+        session_id=TEST_SESSION_ID,
 )
 
         print("\n")
