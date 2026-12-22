@@ -3,12 +3,22 @@ from agent import agent, TEST_USER_ID, TEST_SESSION_ID,DB_URL
 from agno.agent import Agent
 from agno.models.google import Gemini
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, select, update
+from sqlalchemy.orm import Session
 from email_service import send_referral_email
 import os
+import sys
+from pathlib import Path
+
+# The database models live in <project root>/backend/models. Make the project root importable.
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from backend.models import CaseReferral, LawyerProfile, User
 
 load_dotenv()
-engine = create_engine(DB_URL)
+engine = create_engine(DB_URL, pool_pre_ping=True)
 
 
 # Agent 2: Case Summary Agent
@@ -141,97 +151,75 @@ def generate_case_summary(user_id, session_id):
     }
 
 def save_case_referral(case_data, chat_session_id):
+    """Save a new case referral (uses the CaseReferral model - no SQL text)."""
 
-    with engine.begin() as connection:
+    with Session(engine) as db:
 
-        connection.execute(
-            text("""
-                INSERT INTO case_referrals (
-                    user_id,
-                    chat_session_id,
-                    agno_session_id,
-                    case_summary,
-                    consent_status,
-                    referral_status
-                )
-                VALUES (
-                    :user_id,
-                    :chat_session_id,
-                    :agno_session_id,
-                    :case_summary,
-                    'pending',
-                    'awaiting_consent'
-                )
-            """),
-            {
-                "user_id": int(case_data["user_id"]),
-                "chat_session_id": chat_session_id,
-                "agno_session_id": case_data["session_id"],
-                "case_summary": case_data["case_summary"],
-            }
+        referral = CaseReferral(
+            user_id=int(case_data["user_id"]),
+            chat_session_id=chat_session_id,
+            agno_session_id=case_data["session_id"],
+            case_summary=case_data["case_summary"],
+            consent_status="pending",
+            referral_status="awaiting_consent",
         )
 
+        db.add(referral)
+        db.commit()
+        referral_id = referral.id
+
     print("Case referral saved successfully.")
+    return referral_id
 
 
 def get_case_referral(referral_id):
 
-    with engine.connect() as connection:
+    with Session(engine) as db:
 
-        result = connection.execute(
-            text("""
-                SELECT
-                    id,
-                    user_id,
-                    chat_session_id,
-                    agno_session_id,
-                    case_summary,
-                    consent_status,
-                    consent_scope,
-                    referral_status
-                FROM case_referrals
-                WHERE id = :referral_id
-            """),
-            {"referral_id": referral_id}
-        )
+        referral = db.get(CaseReferral, int(referral_id))
 
-        referral = result.mappings().first()
+        if referral is None:
+            raise Exception("Referral not found.")
 
-    if referral is None:
-        raise Exception("Referral not found.")
+        return {
+            "id": referral.id,
+            "user_id": referral.user_id,
+            "chat_session_id": referral.chat_session_id,
+            "agno_session_id": referral.agno_session_id,
+            "case_summary": referral.case_summary,
+            "consent_status": referral.consent_status,
+            "consent_scope": referral.consent_scope,
+            "referral_status": referral.referral_status,
+        }
 
-    return dict(referral)
 
 def get_authorized_advocate(specialization):
 
-    with engine.connect() as connection:
+    with Session(engine) as db:
 
-        result = connection.execute(
-            text("""
-                SELECT
-                    u.id AS advocate_user_id,
-                    u.email,
-                    lp.full_name,
-                    lp.specialization
-                FROM users u
-                JOIN lawyer_profiles lp
-                    ON lp.user_id = u.id
-                WHERE u.role = 'lawyer'
-                  AND u.is_active = TRUE
-                  AND u.is_verified = TRUE
-                  AND lp.verification_status = 'approved'
-                  AND lp.specialization = :specialization
-                LIMIT 1
-            """),
-            {"specialization": specialization}
-        )
+        row = db.execute(
+            select(User.id, User.email, LawyerProfile.full_name, LawyerProfile.specialization)
+            .join(LawyerProfile, LawyerProfile.user_id == User.id)
+            .where(
+                User.role == "lawyer",
+                User.is_active.is_(True),
+                User.is_verified.is_(True),
+                LawyerProfile.verification_status == "approved",
+                LawyerProfile.specialization == specialization,
+            )
+            .order_by(User.id)
+            .limit(1)
+        ).first()
 
-        advocate = result.mappings().first()
-
-    if advocate is None:
+    if row is None:
         raise Exception("No authorized advocate found for this specialization.")
 
-    return dict(advocate)
+    return {
+        "advocate_user_id": row.id,
+        "email": row.email,
+        "full_name": row.full_name,
+        "specialization": row.specialization,
+    }
 
 def get_referral_transcript(referral):
 
@@ -255,28 +243,24 @@ def get_referral_transcript(referral):
     if not messages:
         raise Exception("Conversation transcript not found.")
 
+    # Only what the user and the assistant said. Messages that only contain tool calls
+    # (for example "search_knowledge_base") have no text and are skipped.
     transcript_lines = []
+    number = 0
 
-    for index, message in enumerate(messages, start=1):
+    for message in messages:
 
-        transcript_lines.append(
-            f"\nMessage {index} - {message.role.upper()}"
-        )
+        if message.role not in ("user", "assistant"):
+            continue
 
-        if message.content:
-            transcript_lines.append(str(message.content))
+        text_content = str(message.content).strip() if message.content else ""
 
-        if message.tool_calls:
-            for tool_call in message.tool_calls:
-                function = tool_call.get("function", {})
+        if not text_content:
+            continue
 
-                transcript_lines.append(
-                    "Tool call: " + str(function.get("name", "Unknown"))
-                )
-
-                transcript_lines.append(
-                    "Arguments: " + str(function.get("arguments", ""))
-                )
+        number += 1
+        transcript_lines.append(f"\nMessage {number} - {message.role.upper()}")
+        transcript_lines.append(text_content)
 
     return "\n".join(transcript_lines)
 
@@ -296,34 +280,25 @@ def update_consent(referral_id, decision):
         new_referral_status = "cancelled"
         is_granted = False
 
-    with engine.begin() as connection:
+    with Session(engine) as db:
 
-        result = connection.execute(
-            text("""
-                UPDATE case_referrals
-                SET
-                    consent_status = :consent_status,
-                    consent_scope = :consent_scope,
-                    consented_at = CASE
-                        WHEN :is_granted THEN NOW()
-                        ELSE NULL
-                    END,
-                    referral_status = :referral_status,
-                    updated_at = NOW()
-                WHERE id = :referral_id
-                  AND consent_status = 'pending'
-                RETURNING id
-            """),
-            {
-                "referral_id": referral_id,
-                "consent_status": decision,
-                "consent_scope": consent_scope,
-                "is_granted": is_granted,
-                "referral_status": new_referral_status
-            }
-        )
+        updated = db.execute(
+            update(CaseReferral)
+            .where(
+                CaseReferral.id == referral_id,
+                CaseReferral.consent_status == "pending",
+            )
+            .values(
+                consent_status=decision,
+                consent_scope=consent_scope,
+                consented_at=func.now() if is_granted else None,
+                referral_status=new_referral_status,
+                updated_at=func.now(),
+            )
+            .returning(CaseReferral.id)
+        ).first()
 
-        updated = result.fetchone()
+        db.commit()
 
     if updated:
         print("Consent decision saved successfully.")
@@ -361,24 +336,25 @@ def send_referral_to_advocate(referral_id, specialization):
     )
 
     # 6. Update referral status after successful email delivery
-    with engine.begin() as connection:
+    with Session(engine) as db:
 
-        result = connection.execute(
-            text("""
-                UPDATE case_referrals
-                SET
-                    referral_status = 'matched',
-                    updated_at = NOW()
-                WHERE id = :referral_id
-                  AND consent_status = 'granted'
-                  AND consent_scope = 'summary_and_complete_transcript'
-                  AND referral_status = 'ready_for_matching'
-                RETURNING id
-            """),
-            {"referral_id": referral_id}
-        )
+        updated = db.execute(
+            update(CaseReferral)
+            .where(
+                CaseReferral.id == referral_id,
+                CaseReferral.consent_status == "granted",
+                CaseReferral.consent_scope == "summary_and_complete_transcript",
+                CaseReferral.referral_status == "ready_for_matching",
+            )
+            .values(
+                referral_status="matched",
+                assigned_advocate_id=advocate["advocate_user_id"],
+                updated_at=func.now(),
+            )
+            .returning(CaseReferral.id)
+        ).first()
 
-        updated = result.fetchone()
+        db.commit()
 
     if not updated:
         print("WARNING: Email was sent, but referral status was not updated.")
