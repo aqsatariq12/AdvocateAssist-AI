@@ -14,3 +14,11 @@ class ChatOut(ORMModel):
 class ChatStreamIn(BaseModel):
     chat_id: str | None = None   # None = start a new conversation
     message: str = Field(min_length=1, max_length=4000)
+
+
+class ChatCreateIn(BaseModel):
+    first_message: str = Field(min_length=1, max_length=4000)
+
+
+class MessageIn(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)

@@ -3,6 +3,7 @@ import streamlit as st
 
 from components.cards import render, esc
 from components.icons import icon
+from state import ask
 
 SUGGESTED_QUESTIONS = [
     "What are my fundamental rights under the Constitution?",
@@ -25,11 +26,12 @@ def welcome_panel():
     </div>""")
 
 
-def suggestion_chips(disabled: bool = True):
+def suggestion_chips():
     cols = st.columns(2)
     for i, question in enumerate(SUGGESTED_QUESTIONS):
         with cols[i % 2]:
-            st.button(question, key=f"suggest_{i}", use_container_width=True, disabled=disabled)
+            st.button(question, key=f"suggest_{i}", use_container_width=True,
+                      on_click=ask, args=(question,))
 
 
 def message(role: str, content: str):

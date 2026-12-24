@@ -201,3 +201,12 @@ label, .stCheckbox span { color: var(--text); }
 [data-testid="stSegmentedControl"] button[aria-checked="true"], [data-testid="stSegmentedControl"] button[aria-pressed="true"] { background: var(--teal-soft) !important; border-color: var(--teal) !important; color: var(--teal) !important; }
 @media (max-width: 900px) { .block-container { padding-top: 3.4rem; } }
 .aa-empty { margin-bottom: 1rem; }
+
+/* ---------- real-data rows ---------- */
+[class*="st-key-row"] { background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); padding: .75rem 1.5rem; margin-bottom: .6rem; transition: box-shadow .2s ease; }
+[class*="st-key-row"]:hover { box-shadow: var(--shadow-hover); }
+.aa-thead { padding: .75rem 1.5rem; }
+.aa-cell { font-size: .9rem; line-height: 1.4; }
+.aa-cell small { color: var(--muted); display: block; }
+.aa-cell b { font-weight: 600; }
+.aa-pending-box { background: #FFF8E6; border: 1px solid #F0DDA8; color: #7A5B0C; border-radius: 14px; padding: 1rem 1.2rem; margin-bottom: 1rem; }

@@ -1,11 +1,4 @@
-"""Shared settings for the Advocate Assistant frontend.
-
-PREVIEW_MODE = True means: the app has NO real login yet (Phase 2).
-It lets you look at the client and advocate screens without a database.
-In Phase 3 we set it to False and connect real authentication.
-"""
-
-PREVIEW_MODE = True
+"""Shared settings for the Advocate Assistant frontend."""
 
 APP_NAME = "Advocate Assistant"
 APP_TAGLINE = "AI legal information and advocate referrals for Pakistan"

@@ -36,9 +36,11 @@ CONSENT_BADGES = {
     "declined": ("Declined", "red"),
 }
 REFERRAL_BADGES = {
+    "draft": ("Draft", "grey"),
     "awaiting_consent": ("Awaiting consent", "amber"),
     "ready_for_matching": ("Ready for matching", "blue"),
-    "matched": ("Matched", "green"),
+    "matched": ("Sent to advocate", "green"),
+    "completed": ("Completed", "green"),
     "cancelled": ("Cancelled", "red"),
 }
 VERIFICATION_BADGES = {
@@ -115,10 +117,29 @@ def steps(items):
     render(f'<div class="aa-steps">{cells}</div>')
 
 
-def table_header(columns):
+def table_header(columns, weights=None):
     cells = "".join(f"<span>{esc(c)}</span>" for c in columns)
-    n = len(columns)
-    render(f'<div class="aa-thead" style="grid-template-columns:repeat({n},1fr)">{cells}</div>')
+    weights = weights or [1] * len(columns)
+    template = " ".join(f"{w}fr" for w in weights)
+    render(f'<div class="aa-thead" style="grid-template-columns:{template}">{cells}</div>')
+
+
+def fmt_date(value) -> str:
+    try:
+        return value.strftime("%d %b %Y")
+    except AttributeError:
+        return "—"
+
+
+def clean_text(value: str) -> str:
+    """Make the agent's markdown readable inside a simple card."""
+    lines = []
+    for line in (value or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith(("* ", "- ")):
+            stripped = "• " + stripped[2:]
+        lines.append(stripped.replace("**", ""))
+    return "\n".join(lines).strip()
 
 
 def field(label: str, value: str = ""):
@@ -137,7 +158,7 @@ def summary_grid(data=None):
     for name, icon_name in SUMMARY_SECTIONS:
         text = (data or {}).get(name)
         body = (
-            f'<div class="aa-section-body">{esc(text)}</div>'
+            f'<div class="aa-section-body">{esc(clean_text(text))}</div>'
             if text
             else '<div class="aa-section-body aa-muted">Will appear after the summary is generated.</div>'
         )

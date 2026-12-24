@@ -4,7 +4,7 @@ import streamlit as st
 from components.cards import esc, render
 from components.icons import icon
 from config import ADMIN_NAV, ADVOCATE_NAV, APP_NAME, CLIENT_NAV, PARENT_PAGE
-from state import go, sign_out
+from state import nav_to, sign_out
 
 
 def render_sidebar():
@@ -14,7 +14,7 @@ def render_sidebar():
     current = PARENT_PAGE.get(current, current)
 
     user = st.session_state.user or {}
-    name = user.get("name") or f"Preview {role}"
+    name = user.get("name") or "User"
     role_label = {"client": "Client account", "advocate": "Advocate account",
                   "admin": "Administrator"}[role]
 
@@ -37,7 +37,7 @@ def render_sidebar():
                 icon=material_icon,
                 type="primary" if key == current else "secondary",
                 use_container_width=True,
-                on_click=go,
+                on_click=nav_to,
                 args=(key,),
             )
 

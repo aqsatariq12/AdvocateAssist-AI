@@ -86,3 +86,8 @@ class AdvocateRegisterIn(ClientRegisterIn):
 
 class ProfileUpdateIn(BaseModel):
     name: str = Field(min_length=2, max_length=80)
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
