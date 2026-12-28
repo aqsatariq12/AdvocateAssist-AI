@@ -39,7 +39,7 @@ knowledge = Knowledge(
         embedder=OllamaEmbedder(
             id="nomic-embed-text:latest",
             dimensions=768,
-            host="http://localhost:11434",
+            host=os.getenv("OLLAMA_URL", "http://localhost:11434"),
         ),
     )
 )

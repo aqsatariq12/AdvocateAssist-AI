@@ -6,18 +6,19 @@ from agno.knowledge.reader.text_reader import TextReader
 from agno.knowledge.chunking.document import DocumentChunking
 from agno.knowledge.embedder.ollama import OllamaEmbedder
 from agno.vectordb.pgvector import PgVector
+import os
+from dotenv import load_dotenv
 
+load_dotenv()
 
 # Project paths
 BASE_DIR = Path(__file__).resolve().parent.parent
 INPUT_FILE = BASE_DIR / "data" / "extracted" / "constitution_text.txt"
 
 # PostgreSQL connection
-DB_URL = (
-    "postgresql+psycopg://advocate:advocate123"
-    "@localhost:5432/advocateassist"
-)
-
+DB_URL = os.getenv("DB_URL")
+if not DB_URL:
+    raise ValueError("DB_URL is missing. Check your .env file.")
 
 def build_knowledge_base():
 
@@ -33,7 +34,7 @@ def build_knowledge_base():
             embedder=OllamaEmbedder(
                 id="nomic-embed-text:latest",
                 dimensions=768,
-                host="http://localhost:11434",
+                host=os.getenv("OLLAMA_URL", "http://localhost:11434"),
             ),
         )
     )
