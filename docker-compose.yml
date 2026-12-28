@@ -1,0 +1,44 @@
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: advocateassist-db
+    environment:
+      POSTGRES_DB: advocateassist
+      POSTGRES_USER: advocate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - advocateassist_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  backend:
+    image: aqsatariq0900/advocateassist-backend:latest
+    container_name: advocateassist-backend
+    env_file:
+      - .env
+    environment:
+      DB_URL: ${DOCKER_DB_URL}
+      OLLAMA_URL: http://host.docker.internal:11434
+    ports:
+      - "8000:8000"
+    depends_on:
+      - db
+    restart: unless-stopped
+
+  frontend:
+    image: aqsatariq0900/advocateassist-frontend:latest
+    container_name: advocateassist-frontend
+    environment:
+      API_URL: http://backend:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  advocateassist_data:
+    external: true
+    name: advocateassist_data
