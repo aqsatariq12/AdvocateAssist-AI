@@ -9,6 +9,7 @@ class ChatOut(ORMModel):
     id: str
     title: str | None
     created_at: datetime
+    can_delete: bool = True
 
 
 class ChatStreamIn(BaseModel):

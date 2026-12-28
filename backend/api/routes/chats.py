@@ -18,8 +18,16 @@ FAILED = "The assistant could not answer right now. Please check Ollama and your
 
 @router.get("", response_model=list[ChatOut])
 def list_chats(user: Client, db: DB, limit: int = 50):
-    return chat_service.list_chats(db, user, min(max(limit, 1), 100))
+    chats = chat_service.list_chats(db, user, min(max(limit, 1), 100))
+    shared = chat_service.shared_chat_ids(db, user)
+    for chat in chats:
+        chat.can_delete = chat.id not in shared
+    return chats
 
+
+@router.delete("/{chat_id}", status_code=204)
+def delete_chat(chat_id: str, user: Client, db: DB):
+    chat_service.delete_chat(db, user, chat_id)
 
 @router.post("", response_model=ChatOut, status_code=201)
 def create_chat(data: ChatCreateIn, user: Client, db: DB):

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from backend.core import agno_bridge
 from backend.core.database import SessionLocal
-from backend.core.errors import NotFound
+from backend.core.errors import Conflict, NotFound
 from backend.models import CaseReferral, ChatSession, User
 from backend.services import transcript
 
@@ -92,3 +92,30 @@ def discard_if_empty(chat_id: str, user_id: int) -> None:
         db.execute(delete(ChatSession).where(
             ChatSession.id == chat_id, ChatSession.user_id == user_id, ~has_case))
         db.commit()
+
+SENT = ("matched", "completed")
+
+
+def shared_chat_ids(db: Session, user: User) -> set[str]:
+    return set(db.scalars(select(CaseReferral.chat_session_id).where(
+        CaseReferral.user_id == user.id, CaseReferral.referral_status.in_(SENT))))
+
+
+def delete_chat(db: Session, user: User, chat_id: str) -> None:
+    chat = get_chat(db, user, chat_id)          # must belong to this user
+    session_id = chat.agno_session_id
+
+    cases = db.scalars(select(CaseReferral).where(
+        CaseReferral.chat_session_id == chat.id).with_for_update()).all()
+    if any(c.referral_status in SENT for c in cases):
+        raise Conflict("This conversation was sent to an advocate, so it cannot be deleted.")
+
+    # unsent summaries belong to this chat, so they go first
+    db.execute(delete(CaseReferral).where(CaseReferral.chat_session_id == chat.id))
+    db.execute(delete(ChatSession).where(ChatSession.id == chat.id))
+    db.commit()
+
+    try:
+        agno_bridge.agent_module().agent.delete_session(session_id=session_id, user_id=str(user.id))
+    except Exception:
+        log.exception("Could not delete the Agno session")

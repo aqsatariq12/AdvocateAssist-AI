@@ -32,3 +32,6 @@ def discard_if_empty(user_id: int, chat_id) -> None:
         api.call("DELETE", f"/chats/{chat_id}/if-empty")
     except ServiceError:
         pass
+
+def delete_conversation(user_id: int, chat_id) -> None:
+    api.call("DELETE", f"/chats/{chat_id}")

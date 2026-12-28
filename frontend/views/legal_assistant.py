@@ -46,6 +46,31 @@ def _send(user_id: int, chat_id, prompt: str):
     st.rerun()
 
 
+def _conversation_row(user_id: int, conv: dict):
+    """One saved chat with its delete button."""
+    active = conv["id"] == st.session_state.active_chat
+    left, right = st.columns([4, 1])
+    left.button(conv["title"], key=f"conv_{conv['id']}", use_container_width=True,
+                type="primary" if active else "secondary",
+                help=fmt_date(conv["created_at"]), on_click=open_chat, args=(conv["id"],))
+
+    if not conv["can_delete"]:
+        right.button("", icon=":material/delete:", key=f"del_{conv['id']}", disabled=True,
+                     help="Sent to an advocate, so it cannot be deleted")
+        return
+
+    with right.popover("", icon=":material/delete:"):
+        st.write("Delete permanently? Any unsent case summary is deleted too.")
+        if st.button("Yes, delete", key=f"yes_{conv['id']}"):
+            try:
+                chat_service.delete_conversation(user_id, conv["id"])
+                if active:
+                    st.session_state.active_chat = None
+            except ServiceError as err:
+                st.session_state.chat_error = str(err)
+            st.rerun()
+
+
 def render_page():
     user = st.session_state.user
     page_header("AI Legal Assistant",
@@ -74,10 +99,7 @@ def render_page():
                 render('<p class="aa-muted" style="font-size:.86rem">No conversations yet. '
                        'Your saved chats will be listed here.</p>')
             for c in convs:
-                active = c["id"] == st.session_state.active_chat
-                st.button(c["title"], key=f"conv_{c['id']}", use_container_width=True,
-                          type="primary" if active else "secondary",
-                          help=fmt_date(c["created_at"]), on_click=open_chat, args=(c["id"],))
+                _conversation_row(user["id"], c)
 
     with main:
         chat_id = st.session_state.active_chat
