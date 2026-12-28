@@ -6,6 +6,7 @@ pydantic
 pydantic-settings
 python-dotenv
 sqlalchemy
+greenlet
 psycopg[binary]
 bcrypt
 alembic
