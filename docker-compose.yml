@@ -1,10 +1,10 @@
-# Needs only a .env file beside it with:
-#   POSTGRES_PASSWORD, SECRET_KEY, GEMINI_API_KEY
+# Needs Ollama on the host (ollama pull nomic-embed-text) and a .env file beside it with:
+#   POSTGRES_PASSWORD, SECRET_KEY, GEMINI_API_KEY, ADMIN_EMAIL, ADMIN_PASSWORD
 #   (optional, for e-mail) SMTP_HOST, SMTP_PORT, SMTP_SENDER_EMAIL, SMTP_PASSWORD
 
 x-app-env: &app-env
   DB_URL: postgresql+psycopg://advocate:${POSTGRES_PASSWORD}@db:5432/advocateassist
-  OLLAMA_URL: http://ollama:11434
+  OLLAMA_URL: http://host.docker.internal:11434
   GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
   SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
   SMTP_HOST: ${SMTP_HOST:-}
@@ -31,48 +31,45 @@ services:
       retries: 20
     restart: unless-stopped
 
-  ollama:
-    image: ollama/ollama:latest
-    container_name: advocateassist-ollama
-    volumes:
-      - ollama_data:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    restart: unless-stopped
-
-  ollama-pull:
-    image: ollama/ollama:latest
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["ollama", "pull", "nomic-embed-text"]
-    depends_on:
-      ollama:
-        condition: service_healthy
-
   # Runs once: creates tables, runs migrations, loads the Constitution, then exits
   init:
     image: aqsatariq0900/advocateassist-backend:latest
-    environment: *app-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      <<: *app-env
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
     depends_on:
       db:
         condition: service_healthy
-      ollama-pull:
-        condition: service_completed_successfully
     command:
       - python
       - -c
       - |
-        import subprocess, urllib.request
+        import os, subprocess, urllib.request
         from pathlib import Path
-        from sqlalchemy import text
-        from backend.models import Base
+        from sqlalchemy import func, select, text
+        from sqlalchemy.orm import Session
+        from backend.core.security import hash_password
+        from backend.models import Base, User
         from backend.core.database import engine
 
         Base.metadata.create_all(engine)
         subprocess.run(["alembic", "upgrade", "head"], check=True)
+
+        email = os.environ["ADMIN_EMAIL"].strip().lower()
+        with Session(engine) as s:
+            role = s.scalars(select(User.role).where(func.lower(User.email) == email)).first()
+            if role is None:
+                s.add(User(username="admin", email=email, password_hash=hash_password(os.environ["ADMIN_PASSWORD"]),
+                           role="admin", is_active=True, is_verified=True))
+                s.commit()
+                print("Admin created")
+            elif role == "admin":
+                print("Admin already exists")
+            else:
+                print("WARNING: ADMIN_EMAIL belongs to a non-admin account, left unchanged")
 
         with engine.connect() as c:
             loaded = c.execute(text("SELECT to_regclass('ai.pakistan_constitution')")).scalar()
@@ -92,6 +89,8 @@ services:
     image: aqsatariq0900/advocateassist-backend:latest
     container_name: advocateassist-backend
     environment: *app-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     depends_on:
@@ -115,4 +114,3 @@ services:
 volumes:
   advocateassist_data:
     name: advocateassist_data
-  ollama_data:
