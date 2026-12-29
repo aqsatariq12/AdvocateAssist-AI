@@ -1,3 +1,16 @@
+# Needs only a .env file beside it with:
+#   POSTGRES_PASSWORD, SECRET_KEY, GEMINI_API_KEY
+#   (optional, for e-mail) SMTP_HOST, SMTP_PORT, SMTP_SENDER_EMAIL, SMTP_PASSWORD
+
+x-app-env: &app-env
+  DB_URL: postgresql+psycopg://advocate:${POSTGRES_PASSWORD}@db:5432/advocateassist
+  OLLAMA_URL: http://ollama:11434
+  GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-587}
+  SMTP_SENDER_EMAIL: ${SMTP_SENDER_EMAIL:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
 
 services:
   db:
@@ -6,25 +19,86 @@ services:
     environment:
       POSTGRES_DB: advocateassist
       POSTGRES_USER: advocate
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "5432:5432"
     volumes:
       - advocateassist_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U advocate -d advocateassist"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: advocateassist-ollama
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  ollama-pull:
+    image: ollama/ollama:latest
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["ollama", "pull", "nomic-embed-text"]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  # Runs once: creates tables, runs migrations, loads the Constitution, then exits
+  init:
+    image: aqsatariq0900/advocateassist-backend:latest
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+    command:
+      - python
+      - -c
+      - |
+        import subprocess, urllib.request
+        from pathlib import Path
+        from sqlalchemy import text
+        from backend.models import Base
+        from backend.core.database import engine
+
+        Base.metadata.create_all(engine)
+        subprocess.run(["alembic", "upgrade", "head"], check=True)
+
+        with engine.connect() as c:
+            loaded = c.execute(text("SELECT to_regclass('ai.pakistan_constitution')")).scalar()
+            loaded = loaded and c.execute(text("SELECT count(*) FROM ai.pakistan_constitution")).scalar()
+
+        if loaded:
+            print("Knowledge base already loaded")
+        else:
+            path = Path("/app/data/extracted/constitution_text.txt")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            urllib.request.urlretrieve("https://raw.githubusercontent.com/aqsatariq12/AdvocateAssist-AI/main/data/extracted/constitution_text.txt", path)
+            subprocess.run(["python", "scripts/build_knowledge_base.py"], check=True)
+            with engine.connect() as c:
+                c.execute(text("SELECT 1 FROM ai.pakistan_constitution LIMIT 1")).one()
 
   backend:
     image: aqsatariq0900/advocateassist-backend:latest
     container_name: advocateassist-backend
-    env_file:
-      - .env
-    environment:
-      DB_URL: ${DOCKER_DB_URL}
-      OLLAMA_URL: http://host.docker.internal:11434
+    environment: *app-env
     ports:
       - "8000:8000"
     depends_on:
-      - db
+      db:
+        condition: service_healthy
+      init:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   frontend:
@@ -40,5 +114,5 @@ services:
 
 volumes:
   advocateassist_data:
-    external: true
     name: advocateassist_data
+  ollama_data:
