@@ -65,6 +65,7 @@ agent = Agent(
     search_knowledge=True,
     db=db,
     add_history_to_context=True,
+    max_tool_calls_from_history=0,
     num_history_runs=3,
 
     # Instructions that control the agent's behaviour
@@ -256,7 +257,7 @@ instructions=[
 ],
 
     markdown=True,
-    debug_mode=True,
+    debug_mode=False,
 )
 
 
